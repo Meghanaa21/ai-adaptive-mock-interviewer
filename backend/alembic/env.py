@@ -25,6 +25,11 @@ config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
 # they should be imported here so Alembic can diff the schema.
 from app.database.base import Base  # noqa: E402
 
+# ── Model imports (add each new model here as it is created) ──────────────
+# Importing the module is enough — SQLAlchemy registers the table with Base
+# automatically when the class is defined.
+from app.models.user import User  # noqa: F401, E402
+
 # Expose metadata to Alembic for autogenerate support.
 target_metadata = Base.metadata
 
