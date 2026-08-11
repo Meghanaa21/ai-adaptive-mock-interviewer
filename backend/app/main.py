@@ -1,8 +1,13 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="AI Adaptive Mock Interviewer")
+from app.core.config import settings
+
+app = FastAPI(
+    title=settings.APP_TITLE,
+    version=settings.APP_VERSION,
+)
 
 
 @app.get("/")
 def root():
-    return {"message": "AI Adaptive Mock Interviewer API is running!"}
+    return {"message": f"{settings.APP_TITLE} API is running!"}
