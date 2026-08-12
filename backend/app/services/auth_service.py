@@ -11,9 +11,9 @@ Rules:
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.core.security import create_access_token, hash_password, verify_password
 from app.models.user import User
-from app.schemas.auth import RegisterRequest
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 
 
 def get_user_by_email(db: Session, email: str) -> User | None:
@@ -85,3 +85,68 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     # Step 5 — return ORM object (password_hash field is present on the model
     # but MUST NOT be included in the API response — that is enforced by UserResponse)
     return user
+
+
+def authenticate_user(db: Session, email: str, plain_password: str) -> User | None:
+    """
+    Verify credentials and return the matching User, or None on failure.
+
+    Returns None (never raises) for both unknown emails and wrong passwords
+    so that callers cannot distinguish the two failure modes — this prevents
+    email-enumeration attacks.
+
+    Args:
+        db:             Active database session.
+        email:          Submitted email address.
+        plain_password: Submitted plaintext password (discarded after verification).
+
+    Returns:
+        The authenticated User ORM object, or None if credentials are invalid.
+    """
+    user = get_user_by_email(db, email)
+    if user is None:
+        # Unknown email — return None (same path as wrong password)
+        return None
+
+    if not verify_password(plain_password, user.password_hash):
+        # Wrong password
+        return None
+
+    return user
+
+
+def login_user(db: Session, data: LoginRequest) -> TokenResponse:
+    """
+    Authenticate a user and issue a JWT access token.
+
+    Steps:
+      1. Verify the submitted credentials via authenticate_user().
+      2. Create a JWT containing the user's ID in the 'sub' claim.
+      3. Return a TokenResponse with the signed token.
+
+    Args:
+        db:   Active database session.
+        data: Validated login payload from LoginRequest schema.
+
+    Returns:
+        A TokenResponse containing the access token and token type.
+
+    Raises:
+        ValueError: If the email is unknown or the password is incorrect.
+
+    Security:
+        - The JWT never contains the plaintext password.
+        - The JWT never contains the password_hash.
+        - The 'sub' claim holds the user ID as a string (standard JWT convention).
+        - Token expiry is governed by settings.ACCESS_TOKEN_EXPIRE_MINUTES.
+    """
+    user = authenticate_user(db, data.email, data.password)
+    if user is None:
+        # Use a generic message — do not reveal whether the email exists.
+        raise ValueError("Incorrect email or password.")
+
+    # JWT payload: only the user ID goes in 'sub'.
+    # No password, no password_hash, no sensitive fields.
+    token = create_access_token(data={"sub": str(user.id)})
+
+    return TokenResponse(access_token=token, token_type="bearer")
